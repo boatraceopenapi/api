@@ -1,0 +1,82 @@
+name: Archive
+
+# 本 API の docs/v1 のうち確定した月をアーカイブ（boatraceopenapi/api-archive）にコピーし、終わった年の zip を
+# Releases に置き、直近 12 か月より前の日を本 API から消す（bin/archive.sh）。
+#
+# 定期実行は 2〜11 時間遅れて起動し、落ちることもあるので、特定の日や時刻に動くことを前提にしない。
+# 毎日起動して、そのときやることがなければすぐに終わる。月が替わった後の最初の回が実際の移動を行う。
+# リポジトリ変数 ARCHIVE_ENABLED が true になるまでは、定期実行では何もしない（手動の起動だけ受け付ける）。
+
+on:
+  schedule:
+    # 03:00 JST。0 時の同期（15:00 UTC 起動、約 18 分）より後になるようにしている
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: '計画を出すだけで、push も Release も削除もしない'
+        type: boolean
+        default: true
+
+# 同期（sync / sync-upcoming）と同じグループにはしない。同じグループで待機に回ると、次の sync-upcoming に取り消される
+concurrency:
+  group: archive-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    name: Archive old JSON files (Ubuntu 24.04)
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.ARCHIVE_ENABLED == 'true' }}
+    runs-on: ubuntu-24.04
+    # 初回の切り替えは、約 3.6 GB のコピー・6 年分の zip・Pages のビルド待ちがあるので長くかかる
+    timeout-minutes: 120
+    env:
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '0' }}
+    steps:
+      - name: Generate app token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: |
+            api
+            api-archive
+
+      - name: Setup PHP 8.5
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: zip
+
+      # App のトークンで checkout する。GITHUB_TOKEN で push すると Deploy Pages が起動しない
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Checkout boatraceopenapi/api-archive
+        uses: actions/checkout@v7
+        with:
+          repository: boatraceopenapi/api-archive
+          path: _archive
+          ref: gh-pages
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Install dependencies
+        run: composer install --no-dev --prefer-dist --no-interaction --no-progress
+
+      - name: Configure git
+        run: |
+          git config --global user.name "${{ steps.app-token.outputs.app-slug }}[bot]"
+          git config --global user.email "${{ steps.app-token.outputs.app-slug }}[bot]@users.noreply.github.com"
+
+      - name: Archive JSON files
+        env:
+          ARCHIVE_DIR: _archive
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: bin/archive.sh
