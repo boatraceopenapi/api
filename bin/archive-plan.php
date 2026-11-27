@@ -12,10 +12,12 @@ use Carbon\CarbonImmutable;
  *
  * 使い方:
  *
- *     php bin/archive-plan.php --api-tree=FILE --archive-tree=FILE --released-years=LIST --out=DIR [--today=YYYY-MM-DD]
+ *     php bin/archive-plan.php --api-tree=FILE --archive-tree=FILE --releases=LIST --out=DIR [--today=YYYY-MM-DD]
  *
- * - --api-tree / --archive-tree: それぞれの `git ls-tree -r HEAD -- docs/v1` の出力を保存したファイル
- * - --released-years: Release（v1-YYYY）がある年のカンマ区切り。なければ空（--released-years=）
+ * - --api-tree: 本 API の `git ls-tree -r HEAD -- docs/v1` の出力を保存したファイル
+ * - --archive-tree: アーカイブの `git ls-tree -r -t HEAD -- docs/v1` の出力（年のディレクトリの tree も要る）
+ * - --releases: Release（v1-YYYY）がある年と、そこに記録した tree ハッシュの `YYYY:TREE` のカンマ区切り。
+ *   zip がない、または記録がなければ `YYYY:`。Release がまだなければ空（--releases=）
  * - --out: copy.txt・zip-years.txt・remove.txt を書くディレクトリ（1 行 1 件。なければ空のファイル）
  * - --today: JST の日付。省略すると JST の今日
  *
@@ -85,20 +87,20 @@ function writeLines(string $path, array $lines): void
 
 $options = parseOptions(array_slice($argv, 1));
 
-foreach (['api-tree', 'archive-tree', 'released-years', 'out'] as $required) {
+foreach (['api-tree', 'archive-tree', 'releases', 'out'] as $required) {
     if (!array_key_exists($required, $options)) {
         fail("--{$required} を指定してください。");
     }
 }
 
-$releasedYears = [];
+$releaseTrees = [];
 
-foreach (array_filter(explode(',', $options['released-years']), static fn(string $year): bool => $year !== '') as $year) {
-    if (preg_match('/^\d{4}$/', $year) !== 1) {
-        fail("--released-years は 4 桁の年のカンマ区切りで指定してください（{$options['released-years']} が指定されました）。");
+foreach (array_filter(explode(',', $options['releases']), static fn(string $release): bool => $release !== '') as $release) {
+    if (preg_match('/^(\d{4}):([0-9a-f]*)$/', $release, $matches) !== 1) {
+        fail("--releases は YYYY:TREE のカンマ区切りで指定してください（{$options['releases']} が指定されました）。");
     }
 
-    $releasedYears[] = (int) $year;
+    $releaseTrees[(int) $matches[1]] = $matches[2];
 }
 
 if (isset($options['today']) && $options['today'] !== '') {
@@ -117,11 +119,14 @@ if (!is_dir($out) && !mkdir($out, 0755, true) && !is_dir($out)) {
     fail("ディレクトリを作れません: {$out}");
 }
 
+$archiveTree = readFileOrFail($options['archive-tree']);
+
 $plan = ArchivePlanner::plan(
     $today,
     ArchivePlanner::parseTree(readFileOrFail($options['api-tree'])),
-    ArchivePlanner::parseTree(readFileOrFail($options['archive-tree'])),
-    $releasedYears,
+    ArchivePlanner::parseTree($archiveTree),
+    $releaseTrees,
+    ArchivePlanner::parseYearTrees($archiveTree),
 );
 
 writeLines("{$out}/copy.txt", $plan->copy);

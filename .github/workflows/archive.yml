@@ -18,9 +18,10 @@ on:
         type: boolean
         default: true
 
-# 同期（sync / sync-upcoming）と同じグループにはしない。同じグループで待機に回ると、次の sync-upcoming に取り消される
+# 同期（sync / sync-upcoming）と同じグループにはしない。同じグループで待機に回ると、次の sync-upcoming に取り消される。
+# ブランチごとに分けないのは、どのブランチから起動しても同じ api-archive に書き込むため
 concurrency:
-  group: archive-${{ github.ref }}
+  group: archive
   cancel-in-progress: false
 
 permissions:
@@ -29,7 +30,9 @@ permissions:
 jobs:
   archive:
     name: Archive old JSON files (Ubuntu 24.04)
-    if: ${{ github.event_name == 'workflow_dispatch' || vars.ARCHIVE_ENABLED == 'true' }}
+    # gh-pages 以外のブランチから起動すると、そのブランチの古い docs で計画し、push のやり直しでそのブランチのコミットまで
+    # gh-pages に送ってしまうので、gh-pages からの起動だけを受け付ける
+    if: ${{ github.ref == 'refs/heads/gh-pages' && (github.event_name == 'workflow_dispatch' || vars.ARCHIVE_ENABLED == 'true') }}
     runs-on: ubuntu-24.04
     # 初回の切り替えは、約 3.6 GB のコピー・6 年分の zip・Pages のビルド待ちがあるので長くかかる
     timeout-minutes: 120

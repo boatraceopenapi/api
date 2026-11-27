@@ -11,9 +11,11 @@ use Carbon\CarbonImmutable;
  *
  * - 本 API に残すのは、当月とその前の 12 か月
  * - アーカイブは全期間を持つ。当月より前の日（確定した日）を、中身が違うかまだないときにコピーする
- * - zip は当年より前の年ごとに作り、その年のファイルをコピーしたときは作り直す
+ * - zip は当年より前の年ごとに作る。Release に記録した年の tree ハッシュがアーカイブの今の tree と違えば作り直す
+ *   （コピーした年、アーカイブに直接書き込んだ年、前回の Release の更新が失敗した年、zip が消えた年のどれも拾える）
  *
- * git や gh は扱わない。入力は `git ls-tree -r HEAD -- docs/v1` の出力と Release 済みの年で、操作は bin/archive.sh が行う
+ * git や gh は扱わない。入力は `git ls-tree -r [-t] HEAD -- docs/v1` の出力と Release に記録した tree で、
+ * 操作は bin/archive.sh が行う
  *
  * @author shimomo
  */
@@ -23,6 +25,11 @@ final class ArchivePlanner
      * @var non-empty-string
      */
     private const string DAILY_FILE_PATTERN = '#^docs/v1/(\d{4})/(\d{8})\.json$#';
+
+    /**
+     * @var non-empty-string
+     */
+    private const string YEAR_DIRECTORY_PATTERN = '#^docs/v1/(\d{4})$#';
 
     /**
      * @var non-empty-string
@@ -62,6 +69,32 @@ final class ArchivePlanner
     }
 
     /**
+     * `git ls-tree -r -t HEAD -- docs/v1` の出力から、年のディレクトリ（docs/v1/YYYY）の tree ハッシュを取り出す
+     *
+     * @param string $lsTreeOutput
+     * @return array<int, non-empty-string> 年 => tree ハッシュ
+     */
+    public static function parseYearTrees(string $lsTreeOutput): array
+    {
+        $trees = [];
+
+        foreach (preg_split('/\R/', $lsTreeOutput) ?: [] as $line) {
+            if (
+                preg_match(self::LS_TREE_LINE_PATTERN, $line, $matches) !== 1
+                || $matches[1] !== 'tree'
+                || $matches[2] === ''
+                || preg_match(self::YEAR_DIRECTORY_PATTERN, $matches[3], $year) !== 1
+            ) {
+                continue;
+            }
+
+            $trees[(int) $year[1]] = $matches[2];
+        }
+
+        return $trees;
+    }
+
+    /**
      * 本 API に残すいちばん古い日。当月の 1 日から 12 か月前の 1 日
      *
      * @param \Carbon\CarbonImmutable $today JST の今日
@@ -76,10 +109,18 @@ final class ArchivePlanner
      * @param \Carbon\CarbonImmutable $today JST の今日
      * @param array<non-empty-string, non-empty-string> $apiTree 本 API の parseTree()
      * @param array<non-empty-string, non-empty-string> $archiveTree アーカイブの parseTree()
-     * @param list<int> $releasedYears Release（v1-YYYY）がすでにある年
+     * @param array<int, string> $releaseTrees Release（v1-YYYY）がある年 => そこに記録した tree ハッシュ
+     *                                         （zip がない、または記録がなければ空文字）
+     * @param array<int, string> $archiveYearTrees アーカイブの今の docs/v1/YYYY の tree ハッシュ（parseYearTrees()）
      * @return \BOA\API\ArchivePlan
      */
-    public static function plan(CarbonImmutable $today, array $apiTree, array $archiveTree, array $releasedYears): ArchivePlan
+    public static function plan(
+        CarbonImmutable $today,
+        array $apiTree,
+        array $archiveTree,
+        array $releaseTrees,
+        array $archiveYearTrees,
+    ): ArchivePlan
     {
         $confirmedBefore = $today->startOfMonth()->format('Ymd');
         $retentionStart = self::retentionStart($today)->format('Ymd');
@@ -119,7 +160,13 @@ final class ArchivePlanner
         $zipYears = [];
 
         foreach (array_keys($archivedYears) as $year) {
-            if ($year < $currentYear && (!in_array($year, $releasedYears, true) || isset($copiedYears[$year]))) {
+            if ($year >= $currentYear) {
+                continue;
+            }
+
+            $recorded = $releaseTrees[$year] ?? '';
+
+            if ($recorded === '' || isset($copiedYears[$year]) || $recorded !== ($archiveYearTrees[$year] ?? null)) {
                 $zipYears[] = $year;
             }
         }

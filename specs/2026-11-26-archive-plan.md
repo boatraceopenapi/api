@@ -18,6 +18,7 @@
 - JSON は手を加えず、バイト単位でそのままコピーする。
 - アーカイブ: リポジトリは `boatraceopenapi/api-archive`。gh-pages ブランチの `/docs` を legacy 方式で公開し、`docs/.nojekyll` を置く。URL は `https://boatraceopenapi.github.io/api-archive/v1/YYYY/YYYYMMDD.json`。
 - Releases: タグとタイトルは `v1-YYYY`、添付は `v1-YYYY.zip`（中身は `YYYY/YYYYMMDD.json`）。本文は `YYYY年01月01日〜YYYY年12月31日の JSON（N 日分）。作成日: YYYY年MM月DD日`。zip にするのは当年より前の年だけ。
+  - 本文の末尾に、zip にした `docs/v1/YYYY` の tree ハッシュを `<!-- tree: … -->`（画面には出ない）で残す。記録がない、zip がない、またはアーカイブの今の tree と違う年は作り直す（最終レビューで追加）。
 - 本 API から消すのは、次の 2 つを満たしたファイルだけ。
   - アーカイブの HEAD に、同じ blob ハッシュのファイルがある。
   - アーカイブの Pages で HTTP 200 が返る。
@@ -25,7 +26,7 @@
 - コミットは月ごとに分ける。メッセージはアーカイブ側が `chore: archive JSON files for YYYY-MM`、本 API 側が `chore: remove archived JSON files for YYYY-MM`。どちらも `git -c commit.gpgsign=false` で作る（同期のボットと同じく署名しない）。
 - 何度流しても同じ結果になる。やることがなければ、コミットを作らずに終わる。
 - 日付は必ず JST（`Asia/Tokyo`）で決める。ランナーの `date` は UTC なので、日付の計算に使わない。
-- ワークフローの cron は `0 18 * * *`。workflow_dispatch も受け付ける。concurrency のグループは `archive-${{ github.ref }}` にし、`sync-${{ github.ref }}` は使わない。
+- ワークフローの cron は `0 18 * * *`。workflow_dispatch も受け付ける。concurrency のグループは `archive`（ブランチで分けない）にし、`sync-${{ github.ref }}` は使わない。起動は gh-pages からだけ受け付ける（最終レビューで追加）。
 - 本 API への push には App のトークンを使う（GITHUB_TOKEN で push すると Deploy Pages が起動しない）。
   - App は sync.yml と同じ `boatraceopenapi`（`vars.APP_CLIENT_ID` / `secrets.APP_PRIVATE_KEY`）。
   - 組織の全リポジトリにインストールされているので、api-archive にも自動で入る。

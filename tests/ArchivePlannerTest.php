@@ -64,7 +64,7 @@ final class ArchivePlannerTest extends TestCase
     {
         $api = [self::path('2026-11-30') => 'a', self::path('2026-12-01') => 'b'];
 
-        $plan = ArchivePlanner::plan(CarbonImmutable::parse('2026-12-01'), $api, [], []);
+        $plan = ArchivePlanner::plan(CarbonImmutable::parse('2026-12-01'), $api, [], [], []);
 
         $this->assertSame([self::path('2026-11-30')], $plan->copy);
         $this->assertSame([], $plan->zipYears);
@@ -81,7 +81,7 @@ final class ArchivePlannerTest extends TestCase
         $api = [self::path('2025-10-01') => 'new', self::path('2025-10-02') => 'x'];
         $archive = [self::path('2025-10-01') => 'old', self::path('2025-10-02') => 'x'];
 
-        $plan = ArchivePlanner::plan(CarbonImmutable::parse('2025-12-01'), $api, $archive, [2024]);
+        $plan = ArchivePlanner::plan(CarbonImmutable::parse('2025-12-01'), $api, $archive, [2024 => 't'], [2024 => 't']);
 
         $this->assertSame([self::path('2025-10-01')], $plan->copy);
     }
@@ -95,7 +95,7 @@ final class ArchivePlannerTest extends TestCase
         $api = [self::path('2025-12-31') => 'a', self::path('2026-01-01') => 'b'];
         $archive = $api;
 
-        $plan = ArchivePlanner::plan(CarbonImmutable::parse('2027-01-01'), $api, $archive, [2025]);
+        $plan = ArchivePlanner::plan(CarbonImmutable::parse('2027-01-01'), $api, $archive, [2025 => 't'], [2025 => 't']);
 
         $this->assertSame([self::path('2025-12-31')], $plan->remove);
     }
@@ -114,7 +114,13 @@ final class ArchivePlannerTest extends TestCase
             self::path('2026-01-01') => 'c',
         ];
 
-        $plan = ArchivePlanner::plan(CarbonImmutable::parse('2026-12-01'), $tree, $tree, [2024]);
+        $plan = ArchivePlanner::plan(
+            CarbonImmutable::parse('2026-12-01'),
+            $tree,
+            $tree,
+            [2024 => 't'],
+            [2024 => 't', 2025 => 'u', 2026 => 'v'],
+        );
 
         $this->assertSame([2025], $plan->zipYears);
     }
@@ -130,7 +136,7 @@ final class ArchivePlannerTest extends TestCase
         $api = [self::path('2025-06-01') => 'new'];
         $archive = [self::path('2025-06-01') => 'old'];
 
-        $plan = ArchivePlanner::plan(CarbonImmutable::parse('2026-12-01'), $api, $archive, [2025]);
+        $plan = ArchivePlanner::plan(CarbonImmutable::parse('2026-12-01'), $api, $archive, [2025 => 't'], [2025 => 't']);
 
         $this->assertSame([self::path('2025-06-01')], $plan->copy);
         $this->assertSame([2025], $plan->zipYears);
@@ -151,7 +157,8 @@ final class ArchivePlannerTest extends TestCase
             CarbonImmutable::parse('2026-12-15'),
             $api,
             $archive,
-            [2020, 2021, 2022, 2023, 2024, 2025],
+            self::trees(2020, 2025, 't'),
+            self::trees(2020, 2025, 't') + [2026 => 'u'],
         );
 
         $this->assertTrue($plan->isEmpty());
@@ -168,7 +175,13 @@ final class ArchivePlannerTest extends TestCase
         $api = self::days('2025-12-01', '2027-03-10', 'x');
         $archive = self::days('2025-12-01', '2026-12-31', 'x');
 
-        $plan = ArchivePlanner::plan(CarbonImmutable::parse('2027-03-10'), $api, $archive, [2025]);
+        $plan = ArchivePlanner::plan(
+            CarbonImmutable::parse('2027-03-10'),
+            $api,
+            $archive,
+            [2025 => 't'],
+            [2025 => 't', 2026 => 'u'],
+        );
 
         $this->assertSame(array_keys(self::days('2027-01-01', '2027-02-28', 'x')), $plan->copy);
         $this->assertSame(array_keys(self::days('2025-12-01', '2026-02-28', 'x')), $plan->remove);
@@ -190,7 +203,8 @@ final class ArchivePlannerTest extends TestCase
             CarbonImmutable::parse('2026-12-02'),
             $api,
             $archive,
-            [2020, 2021, 2022, 2023, 2024, 2025],
+            self::trees(2020, 2025, 't'),
+            self::trees(2020, 2025, 't') + [2026 => 'u'],
         );
 
         $this->assertSame([], $plan->copy);
@@ -208,7 +222,7 @@ final class ArchivePlannerTest extends TestCase
     {
         $api = self::days('2020-01-01', '2026-12-05', 'x');
 
-        $plan = ArchivePlanner::plan(CarbonImmutable::parse('2026-12-05'), $api, [], []);
+        $plan = ArchivePlanner::plan(CarbonImmutable::parse('2026-12-05'), $api, [], [], []);
 
         $this->assertCount(2526, $plan->copy);
         $this->assertCount(2161, $plan->remove);
@@ -216,6 +230,78 @@ final class ArchivePlannerTest extends TestCase
         $this->assertSame(self::path('2020-01-01'), $plan->copy[0]);
         $this->assertSame(self::path('2026-11-30'), $plan->copy[2525]);
         $this->assertSame(self::path('2025-11-30'), $plan->remove[2160]);
+    }
+
+    /**
+     * `git ls-tree -r -t` の出力から、年のディレクトリの tree ハッシュを取り出す
+     *
+     * @return void
+     */
+    #[Test]
+    public function parseYearTreesReadsYearDirectories(): void
+    {
+        $output = implode("\n", [
+            "040000 tree aaa\tdocs/v1/2024",
+            "100644 blob bbb\tdocs/v1/2024/20240101.json",
+            "040000 tree ccc\tdocs/v1/2025",
+            "040000 tree ddd\tdocs/v1/2025/extra",
+            "100644 blob eee\tdocs/v1/today.json",
+        ]) . "\n";
+
+        $this->assertSame([2024 => 'aaa', 2025 => 'ccc'], ArchivePlanner::parseYearTrees($output));
+    }
+
+    /**
+     * 範囲より古い日をアーカイブに直接書き込んだ（DOCS_DIR）ときは、コピーがなくても zip を作り直す
+     *
+     * @return void
+     */
+    #[Test]
+    public function planRezipsYearWhenReleaseTreeDiffersFromArchive(): void
+    {
+        $tree = [self::path('2024-06-01') => 'a'];
+
+        $plan = ArchivePlanner::plan(CarbonImmutable::parse('2026-12-01'), [], $tree, [2024 => 'old'], [2024 => 'new']);
+
+        $this->assertSame([], $plan->copy);
+        $this->assertSame([2024], $plan->zipYears);
+    }
+
+    /**
+     * Release はあるが、tree が記録されていない（zip が消えた、下書きの残りなど）年は作り直す
+     *
+     * @return void
+     */
+    #[Test]
+    public function planRezipsYearWhoseReleaseHasNoRecordedTree(): void
+    {
+        $tree = [self::path('2024-06-01') => 'a'];
+
+        $plan = ArchivePlanner::plan(CarbonImmutable::parse('2026-12-01'), $tree, $tree, [2024 => ''], [2024 => 't']);
+
+        $this->assertSame([2024], $plan->zipYears);
+    }
+
+    /**
+     * 前回の run がアーカイブへの push の後、Release の更新で失敗したとき。次の回はコピーがないが、zip は作り直す
+     *
+     * @return void
+     */
+    #[Test]
+    public function planRezipsAfterAFailedReleaseUpload(): void
+    {
+        $api = [self::path('2026-05-10') => 'new'];
+        $archiveBefore = [self::path('2026-05-10') => 'old'];
+        $today = CarbonImmutable::parse('2027-03-01');
+
+        $first = ArchivePlanner::plan($today, $api, $archiveBefore, [2026 => 'tree-old'], [2026 => 'tree-old']);
+        $this->assertSame([2026], $first->zipYears);
+
+        // コピーと push は済んだが、Release は前のまま（記録された tree も古いまま）
+        $second = ArchivePlanner::plan($today, $api, $api, [2026 => 'tree-old'], [2026 => 'tree-new']);
+
+        $this->assertSame([], $second->copy);
+        $this->assertSame([2026], $second->zipYears);
     }
 
     /**
@@ -243,6 +329,17 @@ final class ArchivePlannerTest extends TestCase
         $date = CarbonImmutable::parse($date);
 
         return "docs/v1/{$date->format('Y')}/{$date->format('Ymd')}.json";
+    }
+
+    /**
+     * @param int $from
+     * @param int $to
+     * @param non-empty-string $tree
+     * @return array<int, non-empty-string>
+     */
+    private static function trees(int $from, int $to, string $tree): array
+    {
+        return array_fill_keys(range($from, $to), $tree);
     }
 
     /**

@@ -22,11 +22,16 @@
 #     PUSH                1（既定）なら push し、Release を作り、Pages のビルドを待つ。
 #                         0 なら手元でコミットと zip の作成だけをする（リハーサル用）
 #     TODAY               YYYY-MM-DD（JST）。省略すると JST の今日
-#     RELEASED_YEARS      Release 済みの年（カンマ区切り）。未設定なら gh release list から取る。空なら「まだない」
+#     RELEASES            Release 済みの年と、そこに記録した tree の `YYYY:TREE` のカンマ区切り（リハーサル用）。
+#                         未設定なら gh api で取る。空なら「Release はまだない」
 #     PAGES_WAIT_SECONDS  Pages のビルドを待つ上限（秒、既定 1800）
 #     HTTP_RETRY_SECONDS  HTTP の確認をやり直す上限（秒、既定 900。Pages の CDN は 404 を最大 10 分覚えている）
 #     WORK_DIR            作業用のディレクトリ（既定は mktemp -d）
 #     PHP                 php のパス（既定 php）
+#
+# 年の zip の Release の本文には、zip にした docs/v1/YYYY の tree ハッシュを HTML コメント（画面には出ない）で残す。
+# 次の回からはこれをアーカイブの今の tree と比べ、違えば作り直す（前回の Release の更新が失敗した年、zip が消えた年、
+# アーカイブに直接書き込んだ年も拾える）。
 #
 # ⚠️ コミットは同期ワークフロー（boatraceopenapi[bot]）と同じく署名しない。
 
@@ -50,9 +55,28 @@ fi
 
 ARCHIVE_DIR=$(cd "$ARCHIVE_DIR" && pwd) || exit 1
 
+# どちらも、そのディレクトリ自体がリポジトリの最上位であること。本 API の作業ツリーの中にある、まだリポジトリでない
+# ディレクトリ（Actions の _archive など）を指すと、git が親の本 API を見つけて、アーカイブ用のコミットを本 API に作ってしまう
 for repository in "$API_DIR" "$ARCHIVE_DIR"; do
-    git -C "$repository" rev-parse --git-dir > /dev/null || exit 1
+    toplevel=$(git -C "$repository" rev-parse --show-toplevel 2> /dev/null) || toplevel=""
+    toplevel=$( [ -n "$toplevel" ] && cd "$toplevel" && pwd -P )
+
+    if [ "$toplevel" != "$(cd "$repository" && pwd -P)" ]; then
+        echo "$repository はリポジトリの最上位ではありません。"
+        exit 1
+    fi
 done
+
+if [ "$(cd "$API_DIR" && pwd -P)" = "$(cd "$ARCHIVE_DIR" && pwd -P)" ]; then
+    echo "API_DIR と ARCHIVE_DIR に同じリポジトリが指定されています。"
+    exit 1
+fi
+
+# zip は作業ツリーから作るので、記録する tree（HEAD）と中身を一致させるため、未コミットの変更があれば止める
+if [ -n "$(git -C "$ARCHIVE_DIR" status --porcelain --untracked-files=all -- docs)" ]; then
+    echo "$ARCHIVE_DIR の docs に未コミットの変更があります。コミットするか取り消してから流してください。"
+    exit 1
+fi
 
 WORK_DIR=${WORK_DIR:-$(mktemp -d)} || exit 1
 mkdir -p "$WORK_DIR" || exit 1
@@ -173,19 +197,27 @@ check_http() {
 # --- 計画 ---
 
 git -C "$API_DIR" ls-tree -r HEAD -- docs/v1 > "$WORK_DIR/api.tree" || exit 1
-git -C "$ARCHIVE_DIR" ls-tree -r HEAD -- docs/v1 > "$WORK_DIR/archive.tree" || exit 1
+git -C "$ARCHIVE_DIR" ls-tree -r -t HEAD -- docs/v1 > "$WORK_DIR/archive.tree" || exit 1
 
-if [ "${RELEASED_YEARS+x}" = "x" ]; then
-    released_years=$RELEASED_YEARS
+# 下書きは数えない。zip（v1-YYYY.zip）がない Release は、記録がないものとして作り直す
+if [ "${RELEASES+x}" = "x" ]; then
+    releases=$RELEASES
 else
-    released_years=$(gh release list --repo "$ARCHIVE_REPO" --limit 100 --json tagName \
-        --jq '[.[].tagName | select(test("^v1-[0-9]{4}$")) | ltrimstr("v1-")] | join(",")') || exit 1
+    releases=$(gh api "repos/$ARCHIVE_REPO/releases?per_page=100" --jq '[.[]
+        | select(.draft | not)
+        | select(.tag_name | test("^v1-[0-9]{4}$"))
+        | (.tag_name + ".zip") as $zip
+        | (.tag_name | ltrimstr("v1-")) + ":" + (
+            if any(.assets[]; .name == $zip and .state == "uploaded")
+            then (((.body // "") | capture("<!-- tree: (?<t>[0-9a-f]{40}) -->") | .t) // "")
+            else "" end)
+        ] | join(",")') || exit 1
 fi
 
 summary=$("$PHP" "$script_dir/archive-plan.php" \
     --api-tree="$WORK_DIR/api.tree" \
     --archive-tree="$WORK_DIR/archive.tree" \
-    --released-years="$released_years" \
+    --releases="$releases" \
     --out="$WORK_DIR/plan" \
     ${TODAY:+--today="$TODAY"}) || exit 1
 
@@ -240,8 +272,11 @@ if [ -s "$plan/zip-years.txt" ]; then
     while read -r year; do
         zip="$WORK_DIR/v1-$year.zip"
         count=$("$PHP" "$script_dir/archive-zip.php" "$ARCHIVE_DIR/docs/v1" "$year" "$zip" < /dev/null) || exit 1
-        notes="${year}年01月01日〜${year}年12月31日の JSON（${count} 日分）。作成日: ${created_on}"
-        echo "Built v1-$year.zip ($count files)."
+        tree=$(git -C "$ARCHIVE_DIR" rev-parse "HEAD:docs/v1/$year") || exit 1
+        notes="${year}年01月01日〜${year}年12月31日の JSON（${count} 日分）。作成日: ${created_on}
+
+<!-- tree: ${tree} -->"
+        echo "Built v1-$year.zip ($count files, tree $tree)."
 
         [ "$PUSH" = "1" ] || continue
 
