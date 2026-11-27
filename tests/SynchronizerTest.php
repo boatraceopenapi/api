@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace BOA\API\Tests;
 
 use BOA\API\Synchronizer;
+use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\BrowserKit\Response;
@@ -15,6 +16,42 @@ use ValueError;
  */
 final class SynchronizerTest extends TestCase
 {
+    /**
+     * @return void
+     */
+    protected function tearDown(): void
+    {
+        Synchronizer::setDocsDirectory(null);
+    }
+
+    /**
+     * @return void
+     */
+    #[Test]
+    public function resolvePathUsesRepositoryDocsByDefault(): void
+    {
+        $path = Synchronizer::resolvePath(new DateTimeImmutable('2020-01-01'), 'v1');
+
+        $this->assertStringEndsWith('/docs/v1/2020/20200101.json', $path);
+        $this->assertSame(realpath(__DIR__ . '/../docs'), realpath(dirname($path, 3)));
+    }
+
+    /**
+     * 範囲より古い日を取り直すとき、アーカイブの docs に直接書き込むために使う
+     *
+     * @return void
+     */
+    #[Test]
+    public function resolvePathUsesOverriddenDocsDirectory(): void
+    {
+        Synchronizer::setDocsDirectory('/tmp/api-archive/docs');
+
+        $this->assertSame(
+            '/tmp/api-archive/docs/v1/2020/20200101.json',
+            Synchronizer::resolvePath(new DateTimeImmutable('2020-01-01'), 'v1'),
+        );
+    }
+
     /**
      * 取得を始める前に弾くので、通信もファイルの書き込みも起きない
      *

@@ -22,6 +22,9 @@
 # ⚠️ 開発用の作業ディレクトリとは別の worktree で動かすこと。月ごとに git pull --rebase する。
 # ⚠️ データのコミットは同期ワークフロー（boatraceopenapi[bot]）と同じく署名しない。
 #    無人で数週間動かすので、pinentry の入力待ちで止まらないようにしている。
+# ⚠️ アーカイブ（api-archive）に切り替えた後は、本 API に向けて流さない。HEAD にない日を取りに行くので、
+#    範囲（直近 12 か月）より前の日を取り直してしまう（それらは翌日の Archive ワークフローが消す）。
+#    古い日を取り直すときは、DOCS_DIR でアーカイブの docs を指して bin/sync-range.php を使う。
 
 PHP=${PHP:-php}
 

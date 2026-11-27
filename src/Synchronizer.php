@@ -72,6 +72,14 @@ final class Synchronizer
     private const float MIN_CALL_INTERVAL_SECONDS = 1.0;
 
     /**
+     * JSON を読み書きする docs のディレクトリ。null なら本リポジトリの docs。
+     * 範囲より古い日をアーカイブ（api-archive）に直接書き込むとき、bin/sync-range.php が切り替える
+     *
+     * @var ?non-empty-string
+     */
+    private static ?string $docsDirectory = null;
+
+    /**
      * 指定した日の全レース（出走表・直前情報・結果）を取り直し、その日のファイルを作り直す。
      * 当日なら today.json も書き換える。0 時に前日分の確定と当日分の作成に使うほか、
      * 当日分のファイルが無いときは syncUpcoming() からも呼ばれる。
@@ -542,16 +550,34 @@ final class Synchronizer
     }
 
     /**
+     * JSON を読み書きする docs のディレクトリを切り替える。null を渡すと本リポジトリの docs に戻る
+     *
+     * @param ?non-empty-string $directory
+     * @return void
+     */
+    public static function setDocsDirectory(?string $directory): void
+    {
+        if ($directory === null) {
+            self::$docsDirectory = null;
+
+            return;
+        }
+
+        $directory = rtrim($directory, '/');
+        self::$docsDirectory = $directory === '' ? '/' : $directory;
+    }
+
+    /**
      * @param \DateTimeInterface $date
      * @param non-empty-string $version
      * @return non-empty-string
      */
-    private static function resolvePath(DateTimeInterface $date, string $version): string
+    public static function resolvePath(DateTimeInterface $date, string $version): string
     {
         $dateY = $date->format('Y');
         $dateYmd = $date->format('Ymd');
 
-        return __DIR__ . "/../docs/{$version}/{$dateY}/{$dateYmd}.json";
+        return self::docsDirectory() . "/{$version}/{$dateY}/{$dateYmd}.json";
     }
 
     /**
@@ -560,6 +586,14 @@ final class Synchronizer
      */
     private static function resolveTodayPath(string $version): string
     {
-        return __DIR__ . "/../docs/{$version}/today.json";
+        return self::docsDirectory() . "/{$version}/today.json";
+    }
+
+    /**
+     * @return non-empty-string
+     */
+    private static function docsDirectory(): string
+    {
+        return self::$docsDirectory ?? __DIR__ . '/../docs';
     }
 }

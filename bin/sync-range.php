@@ -15,6 +15,9 @@ use Carbon\CarbonImmutable as Carbon;
  * 環境変数 MIN_CALL_INTERVAL_SECONDS で、公式サイトへのリクエスト間隔の下限（秒、1 以上。既定 1）を指定できる。
  * 長時間かけて遡るときに、頻度を下げて回すためのもの。
  *
+ * 環境変数 DOCS_DIR で、JSON を書き込む docs のディレクトリを指定できる（既定は本リポジトリの docs）。
+ * 本 API の範囲（直近 12 か月）より古い日を取り直すとき、アーカイブ（api-archive）の docs を指すためのもの。
+ *
  * 失敗した日は間隔を空けて再試行し、それでも失敗した日は飛ばして最後に一覧を出す（終了コード 1）。
  * 途中で止めたときは、続きから再開するコマンドを出す。夜間だけ遡るときは bin/backfill.sh から呼ぶ。
  */
@@ -63,6 +66,22 @@ if (is_string($minCallIntervalSource) && $minCallIntervalSource !== '') {
     $minCallIntervalSeconds = (float) $minCallIntervalSource;
 }
 
+$docsDirectorySource = getenv('DOCS_DIR');
+$docsDirectory = null;
+
+if (is_string($docsDirectorySource) && $docsDirectorySource !== '') {
+    $resolved = realpath($docsDirectorySource);
+
+    if ($resolved === false || !is_dir($resolved)) {
+        echo "DOCS_DIR は既存のディレクトリを指定してください（{$docsDirectorySource} が指定されました）。" . PHP_EOL;
+
+        exit(1);
+    }
+
+    $docsDirectory = $resolved;
+    Synchronizer::setDocsDirectory($docsDirectory);
+}
+
 if ($startDate->gt($endDate)) {
     echo "開始日 ({$startDate->toDateString()}) が終了日 ({$endDate->toDateString()}) より後です。" . PHP_EOL;
 
@@ -80,11 +99,13 @@ $completedCount = 0;
 $failedDates = [];
 $startedAt = microtime(true);
 
-echo "対象期間: {$startDate->toDateString()} 〜 {$endDate->toDateString()}（{$total}日 / {$version} / 間隔 {$minCallIntervalSeconds} 秒）" . PHP_EOL;
+$docsLabel = $docsDirectory === null ? '' : " / 出力先 {$docsDirectory}";
+
+echo "対象期間: {$startDate->toDateString()} 〜 {$endDate->toDateString()}（{$total}日 / {$version} / 間隔 {$minCallIntervalSeconds} 秒{$docsLabel}）" . PHP_EOL;
 echo PHP_EOL;
 
 register_shutdown_function(
-    static function () use (&$completedCount, $dates, $total, $endDate, $version, $minCallIntervalSource): void {
+    static function () use (&$completedCount, $dates, $total, $endDate, $version, $minCallIntervalSource, $docsDirectory): void {
         if ($completedCount >= $total) {
             return;
         }
@@ -95,6 +116,10 @@ register_shutdown_function(
         $env = is_string($minCallIntervalSource) && $minCallIntervalSource !== ''
             ? "MIN_CALL_INTERVAL_SECONDS={$minCallIntervalSource} "
             : '';
+
+        if ($docsDirectory !== null) {
+            $env .= "DOCS_DIR={$docsDirectory} ";
+        }
 
         echo "  {$env}php bin/sync-range.php {$resumeDate} {$endDate->toDateString()} {$version}" . PHP_EOL;
     }
