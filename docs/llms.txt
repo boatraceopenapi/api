@@ -6,10 +6,13 @@
 
 ## 取得方法
 
-- 日別: `https://boatraceopenapi.github.io/api/v1/YYYY/YYYYMMDD.json`（日付は JST）
+- 日別: `https://boatraceopenapi.github.io/api/v1/YYYY/YYYYMMDD.json`（日付は JST、前年の01月01日以降）
 - 当日: `https://boatraceopenapi.github.io/api/v1/today.json`（約 10 分間隔で上書き）
 - データがない日付は HTTP 404 を返します。
-- 過去分を一括で取り込むときは、1 日ずつ順番に取得し、間隔を空けてください。取得したファイルはローカルに保存し、同じ日付を何度も取りに行かないでください。
+- 前年より前の日は [boatraceopenapi/api-archive](https://boatraceopenapi.github.io/api-archive/llms.txt) にあります。JSON は本 API と同じものです。
+  - 日別（直近 7 年。当年と前 6 年）: `https://boatraceopenapi.github.io/api-archive/v1/YYYY/YYYYMMDD.json`
+  - 年ごとの zip（前年までの各年。2020-01-01 以降）: `https://github.com/boatraceopenapi/api-archive/releases/download/v1-YYYY/v1-YYYY.zip`。中身は `YYYY/YYYYMMDD.json` です。
+- 過去分を一括で取り込むときは、前年までの分は年ごとの zip を使ってください。日別のファイルは、1 日ずつ順番に取得し、間隔を空けてください。取得したファイルはローカルに保存し、同じ日付を何度も取りに行かないでください。
 
 ## 必ず守ること
 
@@ -21,7 +24,6 @@
 - `start_timing` はフライングのとき負の値、出遅れ・欠場のとき `null` です。
 - レースのキーは `(date, stadium_number, race_number)`、出走艇のキーはそれに `entry_number` を加えたものです。選手は `number`（登録番号）で識別します。
 - 進入コースは `course_number` です。枠番 `entry_number` と一致するとは限りません（前付けなどで入れ替わることは珍しくありません）。
-- ファイルの生成時期によって、存在するキーが違います（`parts`・`refunds`・`remarks`・`label` など）。キーがない場合も `null` と同じ欠損として扱ってください。
 - 予測モデルを作るときは時点に注意してください。出走表は前日まで、`preview`（直前情報）は締切の 30〜7 分前、`result` は締切後に分かる情報です。`result` の値（気象を含む）を特徴量に使うとリークになります。
 - 当日のファイルは途中の状態です。確定した過去データとして使うのは、翌日以降に取得したファイルにしてください。
 

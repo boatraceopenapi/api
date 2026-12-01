@@ -1,9 +1,9 @@
 # サンプルコード（v1）
 
-実際のエンドポイントからデータを取得してパースするサンプルコードです。
+実際のエンドポイントから前日（JST）のデータを取得してパースするサンプルコードです。
 
 ```
-https://boatraceopenapi.github.io/api/v1/2026/20260501.json
+https://boatraceopenapi.github.io/api/v1/YYYY/YYYYMMDD.json
 ```
 
 ---
@@ -11,7 +11,8 @@ https://boatraceopenapi.github.io/api/v1/2026/20260501.json
 ## curl
 
 ```bash
-DATE="20260501"
+# 前日（JST）の日付。macOS では -d yesterday を -v-1d に置き換える
+DATE="$(TZ=Asia/Tokyo date -d yesterday +%Y%m%d)"
 YEAR="${DATE:0:4}"
 
 curl "https://boatraceopenapi.github.io/api/v1/${YEAR}/${DATE}.json"
@@ -38,7 +39,9 @@ curl "https://boatraceopenapi.github.io/api/v1/${YEAR}/${DATE}.json" \
 ## TypeScript
 
 ```typescript
-const date = '20260501';
+// 前日（JST）の日付。UTC から 9 時間進めて 24 時間戻す
+const yesterday = new Date(Date.now() + (9 - 24) * 60 * 60 * 1000);
+const date = yesterday.toISOString().slice(0, 10).replace(/-/g, '');
 const year = date.slice(0, 4);
 const url = `https://boatraceopenapi.github.io/api/v1/${year}/${date}.json`;
 
@@ -153,6 +156,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"time"
 )
 
 // 型定義
@@ -211,7 +215,9 @@ type Data struct {
 }
 
 func main() {
-	date := "20260501"
+	// 前日（JST）の日付
+	jst := time.FixedZone("JST", 9*60*60)
+	date := time.Now().In(jst).AddDate(0, 0, -1).Format("20060102")
 	year := date[:4]
 	url := fmt.Sprintf("https://boatraceopenapi.github.io/api/v1/%s/%s.json", year, date)
 
@@ -286,8 +292,10 @@ func main() {
 ```python
 import urllib.request
 import json
+from datetime import datetime, timedelta, timezone
 
-date = '20260501'
+# 前日（JST）の日付
+date = (datetime.now(timezone(timedelta(hours=9))) - timedelta(days=1)).strftime('%Y%m%d')
 year = date[:4]
 url = f'https://boatraceopenapi.github.io/api/v1/{year}/{date}.json'
 
@@ -335,7 +343,9 @@ for stadium_number, stadium in stadiums.items():
 ## JavaScript（Node.js / ブラウザ）
 
 ```javascript
-const date = '20260501';
+// 前日（JST）の日付。UTC から 9 時間進めて 24 時間戻す
+const yesterday = new Date(Date.now() + (9 - 24) * 60 * 60 * 1000);
+const date = yesterday.toISOString().slice(0, 10).replace(/-/g, '');
 const year = date.slice(0, 4);
 const url = `https://boatraceopenapi.github.io/api/v1/${year}/${date}.json`;
 
@@ -392,7 +402,8 @@ require 'net/http'
 require 'json'
 require 'uri'
 
-date = '20260501'
+# 前日（JST）の日付
+date = (Time.now.getlocal('+09:00') - 24 * 60 * 60).strftime('%Y%m%d')
 year = date[0, 4]
 url = URI("https://boatraceopenapi.github.io/api/v1/#{year}/#{date}.json")
 
@@ -451,7 +462,8 @@ end
 ```php
 <?php
 
-$date = '20260501';
+// 前日（JST）の日付
+$date = (new DateTimeImmutable('yesterday', new DateTimeZone('Asia/Tokyo')))->format('Ymd');
 $year = substr($date, 0, 4);
 $url = "https://boatraceopenapi.github.io/api/v1/{$year}/{$date}.json";
 

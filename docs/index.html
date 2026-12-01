@@ -586,14 +586,16 @@
                 <p class="section-sub">
                     日付は日本標準時
                     JST（UTC+9）基準。データが存在しない日付を指定した場合は
-                    HTTP 404 が返されます。
+                    HTTP 404 が返されます。前年より前のデータは
+                    <a href="https://github.com/boatraceopenapi/api-archive">boatraceopenapi/api-archive</a>
+                    で配信しています（直近 7 年は 1 日ずつ、全期間は年ごとの zip）。
                 </p>
 
                 <div class="cards">
                     <div class="card">
                         <div class="card-top">
                             <span class="ver">v1</span>
-                            <span class="period">2026年01月01日以降</span>
+                            <span class="period">前年の01月01日以降</span>
                         </div>
 
                         <div class="url-row">
@@ -613,11 +615,6 @@
                     <li>
                         <span class="label">本日のデータ（v1）</span>
                         <a href="https://boatraceopenapi.github.io/api/v1/today.json">/v1/today.json</a>
-                    </li>
-
-                    <li>
-                        <span class="label">2026年05月01日のデータ（v1）</span>
-                        <a href="https://boatraceopenapi.github.io/api/v1/2026/20260501.json">/v1/2026/20260501.json</a>
                     </li>
                 </ul>
             </section>

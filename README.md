@@ -13,6 +13,7 @@
 [![audit](https://github.com/boatraceopenapi/api/actions/workflows/audit.yml/badge.svg)](https://github.com/boatraceopenapi/api/actions/workflows/audit.yml)
 [![sync](https://github.com/boatraceopenapi/api/actions/workflows/sync.yml/badge.svg)](https://github.com/boatraceopenapi/api/actions/workflows/sync.yml)
 [![sync-upcoming](https://github.com/boatraceopenapi/api/actions/workflows/sync-upcoming.yml/badge.svg)](https://github.com/boatraceopenapi/api/actions/workflows/sync-upcoming.yml)
+[![archive](https://github.com/boatraceopenapi/api/actions/workflows/archive.yml/badge.svg)](https://github.com/boatraceopenapi/api/actions/workflows/archive.yml)
 [![keepalive](https://github.com/boatraceopenapi/api/actions/workflows/keepalive.yml/badge.svg)](https://github.com/boatraceopenapi/api/actions/workflows/keepalive.yml)
 [![dependabot-updates](https://github.com/boatraceopenapi/api/actions/workflows/dependabot/dependabot-updates/badge.svg)](https://github.com/boatraceopenapi/api/actions/workflows/dependabot/dependabot-updates)
 
@@ -44,7 +45,7 @@
 
 ## 🌐 エンドポイント
 
-対応期間: **2026年01月01日以降**
+対応期間: **前年の01月01日以降**
 
 ```bash
 https://boatraceopenapi.github.io/api/v1/YYYY/YYYYMMDD.json
@@ -55,6 +56,11 @@ https://boatraceopenapi.github.io/api/v1/YYYY/YYYYMMDD.json
 - 日付は日本標準時（JST / UTC+9）基準
 
 > データが存在しない日付（対応期間外・未来日付など）を指定した場合、GitHub Pages の仕様により HTTP 404 が返されます。
+
+前年より前のデータ（2020年01月01日以降）は、[boatraceopenapi/api-archive](https://github.com/boatraceopenapi/api-archive) で配信しています。JSON は本 API と同じものです。
+
+- 直近 7 年（当年と前 6 年）: `https://boatraceopenapi.github.io/api-archive/v1/YYYY/YYYYMMDD.json`
+- 全期間（年ごとの zip）: `https://github.com/boatraceopenapi/api-archive/releases/download/v1-YYYY/v1-YYYY.zip`
 
 ---
 
@@ -72,7 +78,6 @@ https://boatraceopenapi.github.io/api/v1/YYYY/YYYYMMDD.json
 
 ## 💡 サンプル
 
-- 2026年05月01日のデータ: [https://boatraceopenapi.github.io/api/v1/2026/20260501.json](https://boatraceopenapi.github.io/api/v1/2026/20260501.json)
 - 本日のデータ: [https://boatraceopenapi.github.io/api/v1/today.json](https://boatraceopenapi.github.io/api/v1/today.json)
 
 各言語でのデータ取得・パース例は [docs/v1/example.md](docs/v1/example.md) を参照してください。

@@ -1,6 +1,7 @@
 # レスポンススキーマ（v1）
 
-> 📅 対応期間: 2026年01月01日以降
+> 📅 対応期間: 前年の01月01日以降  
+> 前年より前のデータは [boatraceopenapi/api-archive](https://github.com/boatraceopenapi/api-archive) で配信しています。直近 7 年は 1 日ずつ、全期間は年ごとの zip で取得でき、JSON の形式は同じです。
 
 ## エンドポイント
 
@@ -145,8 +146,8 @@ https://boatraceopenapi.github.io/api/v1/YYYY/YYYYMMDD.json
 | `weight_adjustment` | `float` | ✅ | 体重調整量（kg） |
 | `exhibition_time` | `float` | ✅ | 展示タイム（秒） |
 | `tilt_adjustment` | `float` | ✅ | チルト調整 |
-| `propeller` | `string` | — | プロペラ（新品に交換した場合は `"新"`、それ以外は `null`）※ |
-| `parts` | `array` | — | 交換部品の一覧（交換がなければ空配列）※ |
+| `propeller` | `string` | — | プロペラ（新品に交換した場合は `"新"`、それ以外は `null`） |
+| `parts` | `array` | — | 交換部品の一覧（交換がなければ空配列） |
 
 `parts` の各要素は次のとおりです。
 
@@ -154,8 +155,6 @@ https://boatraceopenapi.github.io/api/v1/YYYY/YYYYMMDD.json
 |---|---|---|---|
 | `number` | `integer` | ✅ | 部品番号（[codes.md](codes.md#交換部品previewracersentry_numberpartsnumber)） |
 | `quantity` | `integer` | — | 個数（表示がない部品は `null`） |
-
-※ 古いファイルには、このフィールド自体が存在しない場合があります（[データの注意点](#フィールドの有無がファイルによって違う)）。
 
 ---
 
@@ -177,10 +176,8 @@ https://boatraceopenapi.github.io/api/v1/YYYY/YYYYMMDD.json
 | `air_temperature` | `float` | ✅ | 気温（℃） |
 | `water_temperature` | `float` | ✅ | 水温（℃） |
 | `technique_number` | `integer` | ✅ | 決まり手番号 |
-| `remarks` | `string` | — | 備考（例: `"【返還艇あり】"`、`"【同着あり】"`。なければ `null`）※ |
-| `refunds` | `integer[]` | — | 返還艇の枠番の一覧（なければ空配列）※ |
-
-※ 古いファイルには、このフィールド自体が存在しない場合があります（[データの注意点](#フィールドの有無がファイルによって違う)）。
+| `remarks` | `string` | — | 備考（例: `"【返還艇あり】"`、`"【同着あり】"`。なければ `null`） |
+| `refunds` | `integer[]` | — | 返還艇の枠番の一覧（なければ空配列） |
 
 ### 選手情報（`racers`）
 
@@ -203,9 +200,7 @@ https://boatraceopenapi.github.io/api/v1/YYYY/YYYYMMDD.json
 |---|---|---|
 | `combination` | `string` | 的中組み合わせ（例: `"4-3-1"`、`"1=3=4"`） |
 | `amount` | `integer` | 払戻金額（円、100 円あたり）。金額が表示されない場合は `null` |
-| `label` | `string` | 金額の代わりに表示される文言（例: `"不成立"`）。通常は `null` ※ |
-
-※ 古いファイルには、このフィールド自体が存在しない場合があります（[データの注意点](#フィールドの有無がファイルによって違う)）。
+| `label` | `string` | 金額の代わりに表示される文言（例: `"不成立"`）。通常は `null` |
 
 ```json
 "payouts": {
@@ -271,15 +266,15 @@ https://boatraceopenapi.github.io/api/v1/YYYY/YYYYMMDD.json
 - 全艇フライングなどでレースが成立しないと、決まり手は `null`、一部の賭式は空配列になります。
 - `amount` が `null` の要素があります（金額が表示されなかったもの）。`label` に理由が入ることがあります。
 
-### フィールドの有無がファイルによって違う
+### フィールドの有無
 
-次のフィールドは後から追加されたもので、追加前に生成されたファイルには存在しません。値が `null` なのではなく、キー自体がありません。過去分は順次取り直していますが、どのファイルが新しい形式かは日付からは判断できないので、キーの有無で確認してください。
+次のフィールドは後から追加されたものですが、過去分も取り直してあるので、どのファイルにもキーがあります。値がないときは `null`（`parts`・`refunds` は空配列）です。
 
 - `preview.racers.*.propeller` / `preview.racers.*.parts`
 - `result.remarks` / `result.refunds`
 - `result.payouts.*[].label`
 
-また、直前情報が取れなかった選手では、`preview.racers.*` から `course_number` と `start_timing` のキーが欠けることがあります。キーの有無に頼らず、「キーがない」と「`null`」を同じ欠損として扱ってください。
+また、直前情報が取れなかった選手でも、`preview.racers.*` に `course_number` と `start_timing` のキーがあり、値は `null` です。
 
 ### 時点（リーク）に関する注意
 
