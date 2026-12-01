@@ -9,10 +9,13 @@ use Carbon\CarbonImmutable;
 /**
  * 本 API（api）とアーカイブ（api-archive）の docs/v1 を比べて、何をコピーし、何を zip にし、何を消すかを決める。
  *
- * - 本 API に残すのは、当月とその前の 12 か月
- * - アーカイブは全期間を持つ。当月より前の日（確定した日）を、中身が違うかまだないときにコピーする
+ * - 本 API に残すのは、当年と前年（前年の 1 月 1 日以降）
+ * - アーカイブの git には全期間を持つ。当月より前の日（確定した日）を、中身が違うかまだないときにコピーする
+ * - アーカイブの Pages に残すのは直近 7 年（当年を含む）。Y−7 年以前の年は、zip の確認が済んでから外す
  * - zip は当年より前の年ごとに作る。Release に記録した年の tree ハッシュがアーカイブの今の tree と違えば作り直す
- *   （コピーした年、アーカイブに直接書き込んだ年、前回の Release の更新が失敗した年、zip が消えた年のどれも拾える）
+ *   （コピーした年、アーカイブに直接書き込んだ年、前回の Release の更新が失敗した年、zip が消えた年のどれも拾える）。
+ *   ただし、その年の日（365 または 366）がアーカイブにそろっていない年は作らず、incompleteYears に返す。
+ *   アーカイブにファイルがない年（Pages から外した年）は作らない
  *
  * git や gh は扱わない。入力は `git ls-tree -r [-t] HEAD -- docs/v1` の出力と Release に記録した tree で、
  * 操作は bin/archive.sh が行う
@@ -37,11 +40,25 @@ final class ArchivePlanner
     private const string LS_TREE_LINE_PATTERN = '#^\d{6} (\w+) ([0-9a-f]+)\t(.+)$#';
 
     /**
-     * 本 API に残す月数（当月を除く）
+     * 本 API に残す前の年数（当年を除く）
      *
      * @var positive-int
      */
-    private const int RETENTION_MONTHS = 12;
+    private const int RETENTION_YEARS = 1;
+
+    /**
+     * アーカイブの Pages に残す前の年数（当年を除く。当年と合わせて 7 年）
+     *
+     * @var positive-int
+     */
+    private const int ARCHIVE_PAGES_YEARS = 6;
+
+    /**
+     * データがある最初の年
+     *
+     * @var positive-int
+     */
+    private const int FIRST_YEAR = 2020;
 
     /**
      * `git ls-tree -r HEAD -- docs/v1` の出力から、日付のファイル（docs/v1/YYYY/YYYYMMDD.json）だけを取り出す
@@ -95,14 +112,25 @@ final class ArchivePlanner
     }
 
     /**
-     * 本 API に残すいちばん古い日。当月の 1 日から 12 か月前の 1 日
+     * 本 API に残すいちばん古い日。前年の 1 月 1 日
      *
      * @param \Carbon\CarbonImmutable $today JST の今日
      * @return \Carbon\CarbonImmutable
      */
     public static function retentionStart(CarbonImmutable $today): CarbonImmutable
     {
-        return $today->startOfMonth()->subMonthsNoOverflow(self::RETENTION_MONTHS);
+        return $today->startOfYear()->subYearsNoOverflow(self::RETENTION_YEARS);
+    }
+
+    /**
+     * アーカイブの Pages に残すいちばん古い日。6 年前の 1 月 1 日
+     *
+     * @param \Carbon\CarbonImmutable $today JST の今日
+     * @return \Carbon\CarbonImmutable
+     */
+    public static function archivePagesStart(CarbonImmutable $today): CarbonImmutable
+    {
+        return $today->startOfYear()->subYearsNoOverflow(self::ARCHIVE_PAGES_YEARS);
     }
 
     /**
@@ -125,6 +153,7 @@ final class ArchivePlanner
         $confirmedBefore = $today->startOfMonth()->format('Ymd');
         $retentionStart = self::retentionStart($today)->format('Ymd');
         $currentYear = (int) $today->format('Y');
+        $archivePagesStartYear = (int) self::archivePagesStart($today)->format('Y');
 
         $copy = [];
         $remove = [];
@@ -147,35 +176,68 @@ final class ArchivePlanner
             }
         }
 
-        $archivedYears = $copiedYears;
+        // コピーの後のアーカイブにある日（アーカイブの tree とコピーするパスの和集合）を、年ごとに数える
+        $archivedPaths = array_fill_keys($copy, true);
 
         foreach (array_keys($archiveTree) as $path) {
+            $archivedPaths[$path] = true;
+        }
+
+        $archivedCounts = [];
+
+        foreach (array_keys($archivedPaths) as $path) {
             $date = self::dateOf($path);
 
             if ($date !== null) {
-                $archivedYears[(int) substr($date, 0, 4)] = true;
+                $year = (int) substr($date, 0, 4);
+                $archivedCounts[$year] = ($archivedCounts[$year] ?? 0) + 1;
             }
         }
 
         $zipYears = [];
+        $incompleteYears = [];
+        $pagesRemoveYears = [];
 
-        foreach (array_keys($archivedYears) as $year) {
+        foreach ($archivedCounts as $year => $count) {
+            if ($year < $archivePagesStartYear) {
+                $pagesRemoveYears[] = $year;
+            }
+
             if ($year >= $currentYear) {
                 continue;
             }
 
             $recorded = $releaseTrees[$year] ?? '';
 
-            if ($recorded === '' || isset($copiedYears[$year]) || $recorded !== ($archiveYearTrees[$year] ?? null)) {
+            if ($recorded !== '' && !isset($copiedYears[$year]) && $recorded === ($archiveYearTrees[$year] ?? null)) {
+                continue;
+            }
+
+            $daysInYear = CarbonImmutable::parse(sprintf('%04d-01-01', $year), 'Asia/Tokyo')->daysInYear;
+
+            if ($count === $daysInYear) {
                 $zipYears[] = $year;
+            } else {
+                $incompleteYears[] = $year;
+            }
+        }
+
+        // Pages から外す年は、アーカイブにも Release の zip にもなければ、あとから zip を作れない
+        $missingZipYears = [];
+
+        for ($year = self::FIRST_YEAR; $year < $archivePagesStartYear; $year++) {
+            if (!isset($archivedCounts[$year]) && ($releaseTrees[$year] ?? '') === '') {
+                $missingZipYears[] = $year;
             }
         }
 
         sort($copy);
         sort($remove);
         sort($zipYears);
+        sort($incompleteYears);
+        sort($pagesRemoveYears);
 
-        return new ArchivePlan($copy, $zipYears, $remove);
+        return new ArchivePlan($copy, $zipYears, $remove, $pagesRemoveYears, $missingZipYears, $incompleteYears);
     }
 
     /**
