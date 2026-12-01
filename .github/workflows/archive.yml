@@ -1,7 +1,7 @@
 name: Archive
 
 # 本 API の docs/v1 のうち確定した月をアーカイブ（boatraceopenapi/api-archive）にコピーし、終わった年の zip を
-# Releases に置き、直近 12 か月より前の日を本 API から消す（bin/archive.sh）。
+# Releases に置き、前年の 1 月 1 日より前の日を本 API から消し、7 年より前の年をアーカイブの Pages から外す（bin/archive.sh）。
 #
 # 定期実行は 2〜11 時間遅れて起動し、落ちることもあるので、特定の日や時刻に動くことを前提にしない。
 # 毎日起動して、そのときやることがなければすぐに終わる。月が替わった後の最初の回が実際の移動を行う。
