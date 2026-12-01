@@ -487,6 +487,45 @@ final class ArchivePlannerTest extends TestCase
     }
 
     /**
+     * @return void
+     */
+    #[Test]
+    public function parseReleasesReadsYearTreePairs(): void
+    {
+        $this->assertSame([2020 => 'abc', 2021 => ''], ArchivePlanner::parseReleases('2020:abc,2021:'));
+        $this->assertSame([], ArchivePlanner::parseReleases(''));
+    }
+
+    /**
+     * @return void
+     */
+    #[Test]
+    public function parseReleasesRejectsMalformedItems(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        ArchivePlanner::parseReleases('2020');
+    }
+
+    /**
+     * 記録した tree がない・空・アーカイブの今の tree と違う年は、zip を確かめられない
+     *
+     * @return void
+     */
+    #[Test]
+    public function unverifiedZipYearsListsMissingOrStaleZips(): void
+    {
+        $this->assertSame(
+            [2021, 2022, 2023],
+            ArchivePlanner::unverifiedZipYears(
+                [2020, 2021, 2022, 2023],
+                [2020 => 'a', 2021 => '', 2023 => 'old'],
+                [2020 => 'a', 2021 => 'b', 2022 => 'c', 2023 => 'new'],
+            ),
+        );
+    }
+
+    /**
      * @param int $from
      * @param int $to
      * @param non-empty-string $tree

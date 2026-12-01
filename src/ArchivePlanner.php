@@ -264,6 +264,56 @@ final class ArchivePlanner
     }
 
     /**
+     * `YYYY:TREE` のカンマ区切りを、年 => tree ハッシュにする。空文字なら空の配列
+     *
+     * @param string $list
+     * @return array<int, string> 年 => tree ハッシュ（記録がなければ空文字）
+     * @throws \InvalidArgumentException 形が違う項目があるとき
+     */
+    public static function parseReleases(string $list): array
+    {
+        $releaseTrees = [];
+
+        foreach (explode(',', $list) as $release) {
+            if ($release === '') {
+                continue;
+            }
+
+            if (preg_match('/^(\d{4}):([0-9a-f]*)$/', $release, $matches) !== 1) {
+                throw new \InvalidArgumentException("YYYY:TREE の形ではありません: {$release}");
+            }
+
+            $releaseTrees[(int) $matches[1]] = $matches[2];
+        }
+
+        return $releaseTrees;
+    }
+
+    /**
+     * zip を確かめられない年を返す。Release に記録した tree がない・空・アーカイブの今の tree と違う年
+     * （アーカイブにその年の tree がない年も含む）
+     *
+     * @param list<int> $years 確かめる年
+     * @param array<int, string> $releaseTrees parseReleases()
+     * @param array<int, string> $archiveYearTrees parseYearTrees()
+     * @return list<int>
+     */
+    public static function unverifiedZipYears(array $years, array $releaseTrees, array $archiveYearTrees): array
+    {
+        $unverified = [];
+
+        foreach ($years as $year) {
+            $recorded = $releaseTrees[$year] ?? '';
+
+            if ($recorded === '' || $recorded !== ($archiveYearTrees[$year] ?? null)) {
+                $unverified[] = $year;
+            }
+        }
+
+        return $unverified;
+    }
+
+    /**
      * @param string $path
      * @return ?non-empty-string YYYYMMDD。日付のファイルでなければ null
      */

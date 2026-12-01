@@ -18,10 +18,12 @@ use Carbon\CarbonImmutable;
  * - --archive-tree: アーカイブの `git ls-tree -r -t HEAD -- docs/v1` の出力（年のディレクトリの tree も要る）
  * - --releases: Release（v1-YYYY）がある年と、そこに記録した tree ハッシュの `YYYY:TREE` のカンマ区切り。
  *   zip がない、または記録がなければ `YYYY:`。Release がまだなければ空（--releases=）
- * - --out: copy.txt・zip-years.txt・remove.txt を書くディレクトリ（1 行 1 件。なければ空のファイル）
+ * - --out: copy.txt・zip-years.txt・remove.txt・pages-remove-years.txt・missing-zip-years.txt を書くディレクトリ（1 行 1 件。なければ空のファイル）
  * - --today: JST の日付。省略すると JST の今日
  *
- * 標準出力には `today=… retention_start=… copy=N zip_years=… remove=M` を 1 行出す。
+ * 標準出力には `today=… retention_start=… archive_pages_start=… copy=N zip_years=… remove=M pages_remove_years=…
+ * missing_zip_years=…` を 1 行出す（年はカンマ区切り）。
+ * zip にする年に欠けている日があれば、ファイルを書かずに終了コード 1 で失敗する。
  */
 
 const TIMEZONE = 'Asia/Tokyo';
@@ -93,14 +95,10 @@ foreach (['api-tree', 'archive-tree', 'releases', 'out'] as $required) {
     }
 }
 
-$releaseTrees = [];
-
-foreach (array_filter(explode(',', $options['releases']), static fn(string $release): bool => $release !== '') as $release) {
-    if (preg_match('/^(\d{4}):([0-9a-f]*)$/', $release, $matches) !== 1) {
-        fail("--releases は YYYY:TREE のカンマ区切りで指定してください（{$options['releases']} が指定されました）。");
-    }
-
-    $releaseTrees[(int) $matches[1]] = $matches[2];
+try {
+    $releaseTrees = ArchivePlanner::parseReleases($options['releases']);
+} catch (InvalidArgumentException) {
+    fail("--releases は YYYY:TREE のカンマ区切りで指定してください（{$options['releases']} が指定されました）。");
 }
 
 if (isset($options['today']) && $options['today'] !== '') {
@@ -129,16 +127,25 @@ $plan = ArchivePlanner::plan(
     ArchivePlanner::parseYearTrees($archiveTree),
 );
 
+if ($plan->incompleteYears !== []) {
+    fail('zip にする年に、欠けている日があります: ' . implode(',', $plan->incompleteYears) . '。その年の全日をアーカイブにそろえてから流してください。');
+}
+
 writeLines("{$out}/copy.txt", $plan->copy);
 writeLines("{$out}/zip-years.txt", $plan->zipYears);
 writeLines("{$out}/remove.txt", $plan->remove);
+writeLines("{$out}/pages-remove-years.txt", $plan->pagesRemoveYears);
+writeLines("{$out}/missing-zip-years.txt", $plan->missingZipYears);
 
 printf(
-    'today=%s retention_start=%s copy=%d zip_years=%s remove=%d%s',
+    'today=%s retention_start=%s archive_pages_start=%s copy=%d zip_years=%s remove=%d pages_remove_years=%s missing_zip_years=%s%s',
     $today->toDateString(),
     ArchivePlanner::retentionStart($today)->toDateString(),
+    ArchivePlanner::archivePagesStart($today)->toDateString(),
     count($plan->copy),
     implode(',', $plan->zipYears),
     count($plan->remove),
+    implode(',', $plan->pagesRemoveYears),
+    implode(',', $plan->missingZipYears),
     PHP_EOL,
 );
