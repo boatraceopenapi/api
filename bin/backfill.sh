@@ -27,7 +27,8 @@
 # ⚠️ データのコミットは同期ワークフロー（boatraceopenapi[bot]）と同じく署名しない。
 #    無人で数週間動かすので、pinentry の入力待ちで止まらないようにしている。
 # ⚠️ アーカイブ（api-archive）に切り替えた後は、本 API に向けて流さない。HEAD にない日を取りに行くので、
-#    範囲（前年の 1 月 1 日以降）より前の日を取り直してしまう（それらは翌日の Archive ワークフローが消す）。
+#    範囲（前年の 1 月 1 日以降）より前の日を取り直してしまう（Y−7 年以前の日があると、その年は欠けた年になり、
+#    次の Archive ワークフローは zip を作らずに止まる。Y−6〜Y−2 年の日は、取り直した日がアーカイブの同じ日を上書きする）。
 #    古い日を取り直すときは、DOCS_DIR でアーカイブの docs を指して bin/sync-range.php を使う。
 
 PHP=${PHP:-php}
@@ -69,12 +70,26 @@ wait_for_live_window() {
     done
 }
 
+# 取り直したファイルを HEAD の版に戻す。戻せなかったら、そう伝えて 1 を返す。
+#
+# @param $1 ファイルのパス
+restore_from_head() {
+    if git checkout -q HEAD -- "$1"; then
+        echo "REFETCH: restored $1 from HEAD."
+        return 0
+    fi
+
+    echo "REFETCH: failed to restore $1 from HEAD. Restore it by hand (git checkout HEAD -- $1)."
+
+    return 1
+}
+
 # 取り直した日のファイルが、HEAD の版の値を失っていないかを確かめる。
-# 減っていたら HEAD から戻して、止まるために 1 を返す。
+# 減っていた、または確かめられなかったら、HEAD から戻して、止まるために 1 を返す。
 #
 # @param $1 ファイルのパス
 check_refetched() {
-    refetch_old=$(mktemp) || return 1
+    refetch_old=$(mktemp) || { echo "REFETCH: could not create a temporary file to check $1."; restore_from_head "$1"; return 1; }
 
     if git show "HEAD:$1" > "$refetch_old" && "$PHP" bin/check-refetch.php "$refetch_old" "$1"; then
         rm -f "$refetch_old"
@@ -82,8 +97,8 @@ check_refetched() {
     fi
 
     rm -f "$refetch_old"
-    git checkout -q HEAD -- "$1"
-    echo "REFETCH: $1 lost values; restored it from HEAD."
+    echo "REFETCH: $1 lost values or could not be checked."
+    restore_from_head "$1"
 
     return 1
 }
@@ -183,8 +198,14 @@ while [ "$(date -d "$month" +%Y%m)" -ge "$(date -d "$first_month" +%Y%m)" ]; do
                     exit 1
                 fi
 
+                # "propeller" があっても HEAD と違う日は、取り直したあと確かめる前に止まった日かもしれない。確かめてから受け入れる
                 refetch_day=1
-                grep -q '"propeller"' "$path" 2>/dev/null && refetch_day=0
+                check_day=0
+
+                if grep -q '"propeller"' "$path" 2>/dev/null; then
+                    refetch_day=0
+                    git diff --quiet HEAD -- "$path" 2>/dev/null || check_day=1
+                fi
             elif [ $in_head -eq 1 ] || [ -s "$path" ]; then
                 refetch_day=0
             else
@@ -202,9 +223,10 @@ while [ "$(date -d "$month" +%Y%m)" -ge "$(date -d "$first_month" +%Y%m)" ]; do
                     exit $exit_code
                 fi
 
-                if [ "${REFETCH:-0}" = "1" ]; then
-                    check_refetched "$path" || exit 1
-                fi
+            fi
+
+            if [ "${REFETCH:-0}" = "1" ] && { [ $refetch_day -eq 1 ] || [ $check_day -eq 1 ]; }; then
+                check_refetched "$path" || exit 1
             fi
         fi
 

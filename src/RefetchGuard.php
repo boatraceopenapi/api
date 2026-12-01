@@ -11,7 +11,7 @@ namespace BOA\API;
  */
 final class RefetchGuard
 {
-    private const TOLERANCE = 1e-9;
+    private const float TOLERANCE = 1e-9;
 
     /**
      * 前の版の null でない値が、後の版で消えたか変わっていれば、1 件につき 1 行を返す。

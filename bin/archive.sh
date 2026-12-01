@@ -16,21 +16,21 @@
 #
 # 環境変数:
 #
-#     ARCHIVE_DIR         アーカイブの作業ツリー（必須。gh-pages を checkout しておく）
-#     API_DIR             本 API の作業ツリー（既定はこのスクリプトのあるリポジトリ）
-#     ARCHIVE_REPO        Release を置くリポジトリ（既定 boatraceopenapi/api-archive）
-#     ARCHIVE_PAGES_URL   アーカイブの Pages（既定 https://boatraceopenapi.github.io/api-archive）
+#     ARCHIVE_DIR           アーカイブの作業ツリー（必須。gh-pages を checkout しておく）
+#     API_DIR               本 API の作業ツリー（既定はこのスクリプトのあるリポジトリ）
+#     ARCHIVE_REPO          Release を置くリポジトリ（既定 boatraceopenapi/api-archive）
+#     ARCHIVE_PAGES_URL     アーカイブの Pages（既定 https://boatraceopenapi.github.io/api-archive）
 #     RELEASE_DOWNLOAD_URL  Release の asset のダウンロード元（既定 https://github.com/$ARCHIVE_REPO/releases/download）
-#     DRY_RUN             1 なら計画を出すだけで、コミットも push も Release も作らない（既定 0）
-#     PUSH                1（既定）なら push し、Release を作り、Pages のビルドを待つ。
-#                         0 なら手元でコミットと zip の作成だけをする（リハーサル用）
-#     TODAY               YYYY-MM-DD（JST）。省略すると JST の今日
-#     RELEASES            Release 済みの年と、そこに記録した tree の `YYYY:TREE` のカンマ区切り（リハーサル用）。
-#                         未設定なら gh api で取る。空なら「Release はまだない」（この回で作った zip は足して使う）
-#     PAGES_WAIT_SECONDS  Pages のビルドを待つ上限（秒、既定 1800）
-#     HTTP_RETRY_SECONDS  HTTP の確認をやり直す上限（秒、既定 900。Pages の CDN は 404 を最大 10 分覚えている）
-#     WORK_DIR            作業用のディレクトリ（既定は mktemp -d）
-#     PHP                 php のパス（既定 php）
+#     DRY_RUN               1 なら計画を出すだけで、コミットも push も Release も作らない（既定 0）
+#     PUSH                  1（既定）なら push し、Release を作り、Pages のビルドを待ち、外す年の zip がダウンロードできることを確かめる。
+#                           0 なら手元でコミットと zip の作成だけをする（リハーサル用。zip の URL は確かめずに、年をアーカイブの Pages から外す）
+#     TODAY                 YYYY-MM-DD（JST）。省略すると JST の今日
+#     RELEASES              Release 済みの年と、そこに記録した tree の `YYYY:TREE` のカンマ区切り（リハーサル用）。
+#                           未設定なら gh api で取る。空なら「Release はまだない」。設定したときは、この回で作った zip も足して使う
+#     PAGES_WAIT_SECONDS    Pages のビルドを待つ上限（秒、既定 1800）
+#     HTTP_RETRY_SECONDS    HTTP の確認（Pages のファイルと zip の URL）をやり直す上限（秒、既定 900。Pages の CDN は 404 を最大 10 分覚えている）
+#     WORK_DIR              作業用のディレクトリ（既定は mktemp -d）
+#     PHP                   php のパス（既定 php）
 #
 # 年の zip の Release の本文には、zip にした docs/v1/YYYY の tree ハッシュを HTML コメント（画面には出ない）で残す。
 # 次の回からはこれをアーカイブの今の tree と比べ、違えば作り直す（前回の Release の更新が失敗した年、zip が消えた年、
@@ -87,6 +87,9 @@ fi
 
 WORK_DIR=${WORK_DIR:-$(mktemp -d)} || exit 1
 mkdir -p "$WORK_DIR" || exit 1
+
+# この回で作った zip の記録。WORK_DIR を使い回しても前回の tree を拾わないよう、最初に空にする
+: > "$WORK_DIR/zipped.txt" || exit 1
 
 # @param $1 リポジトリ
 # @param $2 メッセージ
@@ -202,7 +205,7 @@ check_http() {
 }
 
 # Release 済みの年と tree を `YYYY:TREE` のカンマ区切りで出す。
-# 下書きは数えない。zip（v1-YYYY.zip）がない Release は、記録がないものとして作り直す。
+# 下書きは数えない。zip（v1-YYYY.zip）がない Release は、記録がないものとして扱う（アーカイブに年が残っていれば作り直す）。
 fetch_releases() {
     gh api "repos/$ARCHIVE_REPO/releases?per_page=100" --jq '[.[]
         | select(.draft | not)
@@ -235,22 +238,27 @@ releases_now() {
 # @param $1 年の一覧のファイル
 check_zip_urls() {
     pending="$WORK_DIR/zip-pending.txt"
+    ok="$WORK_DIR/zip-ok.txt"
     failed="$WORK_DIR/zip-failed.txt"
-    cp "$1" "$pending" || return 1
+    LC_ALL=C sort -u "$1" > "$pending" || return 1
     deadline=$(( $(date +%s) + HTTP_RETRY_SECONDS ))
 
     while : ; do
-        : > "$failed" || return 1
+        : > "$ok" || return 1
 
         while read -r year; do
             code=$(curl -sS -L -r 0-0 -o /dev/null --max-time 60 -w '%{http_code}' \
                 "$RELEASE_DOWNLOAD_URL/v1-$year/v1-$year.zip" < /dev/null) || code=000
 
+            # 成功の証拠（200 か 206）を残す。書き込みに失敗したら確認できなかったものとして止める
             case "$code" in
-                200|206) ;;
-                *) echo "$year" >> "$failed" ;;
+                200|206) echo "$year" >> "$ok" || return 1 ;;
             esac
         done < "$pending"
+
+        # 失敗した年は、確かめる年から成功した年を引いて決める（失敗の記録が書けなくても成功とみなさない）
+        LC_ALL=C sort -u "$ok" > "$ok.sorted" || return 1
+        LC_ALL=C comm -23 "$pending" "$ok.sorted" > "$failed" || return 1
 
         if [ ! -s "$failed" ]; then
             echo "All zips are downloadable from $RELEASE_DOWNLOAD_URL."
@@ -355,6 +363,15 @@ if [ -s "$plan/zip-years.txt" ]; then
     while read -r year; do
         zip="$WORK_DIR/v1-$year.zip"
         count=$("$PHP" "$script_dir/archive-zip.php" "$ARCHIVE_DIR/docs/v1" "$year" "$zip" < /dev/null) || exit 1
+
+        # 計画のあとに push がリベースで取り込まれて年の中身が変わっていないか、zip の件数を日数と照らす
+        days=$(date -d "$year-12-31" +%j) || exit 1
+
+        if [ "$count" != "$days" ]; then
+            echo "v1-$year.zip has $count files, but the year has $days days. Not uploading."
+            exit 1
+        fi
+
         tree=$(git -C "$ARCHIVE_DIR" rev-parse "HEAD:docs/v1/$year") || exit 1
         notes="${year}年01月01日〜${year}年12月31日の JSON（${count} 日分）。作成日: ${created_on}
 
@@ -366,7 +383,7 @@ if [ -s "$plan/zip-years.txt" ]; then
 
         if gh release view "v1-$year" --repo "$ARCHIVE_REPO" > /dev/null 2>&1 < /dev/null; then
             gh release upload "v1-$year" "$zip" --repo "$ARCHIVE_REPO" --clobber < /dev/null || exit 1
-            gh release edit "v1-$year" --repo "$ARCHIVE_REPO" --notes "$notes" > /dev/null < /dev/null || exit 1
+            gh release edit "v1-$year" --repo "$ARCHIVE_REPO" --draft=false --notes "$notes" > /dev/null < /dev/null || exit 1
             echo "Replaced the zip of v1-$year."
         else
             gh release create "v1-$year" "$zip" --repo "$ARCHIVE_REPO" --title "v1-$year" --target gh-pages \
