@@ -17,13 +17,17 @@
 #     PUSH               1（既定）なら月ごとのコミットのあと push する
 #     MIN_CALL_INTERVAL_SECONDS  公式サイトへのリクエスト間隔の下限（秒、1 以上。既定 1）。
 #                        そのまま bin/sync-range.php に渡る。日中帯も回すとき（AVOID_LIVE_WINDOW=0）に頻度を下げる用
+#     REFETCH            1 なら、HEAD にある日でも、作業ツリーのファイルに "propeller" がなければ取り直す（旧形式だけを取り直す。既定 0）。
+#                        取り直した日は HEAD の版と bin/check-refetch.php で比べ、値が減っていれば HEAD から戻して止まる。
+#                        HEAD にない日に当たったら、取得せずに止まる（範囲の指定の間違い）。HEAD にある日しか取り直さないので、
+#                        アーカイブに切り替えた後も、本 API に向けて使える
 #     PHP                php のパス（既定 php）
 #
 # ⚠️ 開発用の作業ディレクトリとは別の worktree で動かすこと。月ごとに git pull --rebase する。
 # ⚠️ データのコミットは同期ワークフロー（boatraceopenapi[bot]）と同じく署名しない。
 #    無人で数週間動かすので、pinentry の入力待ちで止まらないようにしている。
 # ⚠️ アーカイブ（api-archive）に切り替えた後は、本 API に向けて流さない。HEAD にない日を取りに行くので、
-#    範囲（直近 12 か月）より前の日を取り直してしまう（それらは翌日の Archive ワークフローが消す）。
+#    範囲（前年の 1 月 1 日以降）より前の日を取り直してしまう（それらは翌日の Archive ワークフローが消す）。
 #    古い日を取り直すときは、DOCS_DIR でアーカイブの docs を指して bin/sync-range.php を使う。
 
 PHP=${PHP:-php}
@@ -65,6 +69,25 @@ wait_for_live_window() {
     done
 }
 
+# 取り直した日のファイルが、HEAD の版の値を失っていないかを確かめる。
+# 減っていたら HEAD から戻して、止まるために 1 を返す。
+#
+# @param $1 ファイルのパス
+check_refetched() {
+    refetch_old=$(mktemp) || return 1
+
+    if git show "HEAD:$1" > "$refetch_old" && "$PHP" bin/check-refetch.php "$refetch_old" "$1"; then
+        rm -f "$refetch_old"
+        return 0
+    fi
+
+    rm -f "$refetch_old"
+    git checkout -q HEAD -- "$1"
+    echo "REFETCH: $1 lost values; restored it from HEAD."
+
+    return 1
+}
+
 # @param $1 YYYY-MM-DD
 day_path() {
     echo "docs/v1/$(date -d "$1" +%Y)/$(date -d "$1" +%Y%m%d).json"
@@ -100,6 +123,7 @@ validate_month() {
 # @param $1 YYYY-MM
 # @param $@ ファイルのパス
 #
+# REFETCH=1 のときのメッセージは refetch、それ以外は backfill。
 # POSIX sh の関数には局所変数がないので、呼び出し側の month を上書きしない名前にしている
 commit_month() {
     commit_label=$1
@@ -112,7 +136,10 @@ commit_month() {
         return 0
     fi
 
-    git -c commit.gpgsign=false commit -q -m "chore: backfill JSON files for $commit_label" || return 1
+    commit_verb=backfill
+    [ "${REFETCH:-0}" = "1" ] && commit_verb=refetch
+
+    git -c commit.gpgsign=false commit -q -m "chore: $commit_verb JSON files for $commit_label" || return 1
 
     [ "${PUSH:-1}" = "1" ] || return 0
 
@@ -147,9 +174,24 @@ while [ "$(date -d "$month" +%Y%m)" -ge "$(date -d "$first_month" +%Y%m)" ]; do
             path=$(day_path "$day")
             files="$files $path"
 
-            if git cat-file -e "HEAD:$path" 2>/dev/null || [ -s "$path" ]; then
-                :
+            in_head=0
+            git cat-file -e "HEAD:$path" 2>/dev/null && in_head=1
+
+            if [ "${REFETCH:-0}" = "1" ]; then
+                if [ $in_head -eq 0 ]; then
+                    echo "REFETCH: $path is not in HEAD. Check the date range."
+                    exit 1
+                fi
+
+                refetch_day=1
+                grep -q '"propeller"' "$path" 2>/dev/null && refetch_day=0
+            elif [ $in_head -eq 1 ] || [ -s "$path" ]; then
+                refetch_day=0
             else
+                refetch_day=1
+            fi
+
+            if [ $refetch_day -eq 1 ]; then
                 wait_for_live_window
 
                 "$PHP" bin/sync-range.php "$day" "$day" v1
@@ -158,6 +200,10 @@ while [ "$(date -d "$month" +%Y%m)" -ge "$(date -d "$first_month" +%Y%m)" ]; do
                 if [ $exit_code -ne 0 ]; then
                     echo "sync-range.php failed for $day (exit code: $exit_code). Rerun $0 $startdate $enddate to resume."
                     exit $exit_code
+                fi
+
+                if [ "${REFETCH:-0}" = "1" ]; then
+                    check_refetched "$path" || exit 1
                 fi
             fi
         fi
