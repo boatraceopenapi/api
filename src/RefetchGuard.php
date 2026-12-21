@@ -123,7 +123,8 @@ final class RefetchGuard
 
                 if (!$found) {
                     $combination = is_scalar($oldRow['combination'] ?? null) ? (string) $oldRow['combination'] : '';
-                    $lines[] = self::join([...$keys, $type]) . ": {$combination}={$amount} missing";
+                    $amountText = is_scalar($amount) ? (string) $amount : '';
+                    $lines[] = self::join([...$keys, $type]) . ": {$combination}={$amountText} missing";
                 }
             }
         }

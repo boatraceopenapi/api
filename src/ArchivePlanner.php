@@ -75,10 +75,14 @@ final class ArchivePlanner
                 continue;
             }
 
+            // 正規表現の `+` で、ハッシュとパスは空にならない
+            /** @var non-empty-string $hash */
+            $hash = $matches[2];
+            /** @var non-empty-string $path */
             $path = $matches[3];
 
-            if ($path !== '' && $matches[2] !== '' && self::dateOf($path) !== null) {
-                $tree[$path] = $matches[2];
+            if (self::dateOf($path) !== null) {
+                $tree[$path] = $hash;
             }
         }
 
@@ -99,13 +103,15 @@ final class ArchivePlanner
             if (
                 preg_match(self::LS_TREE_LINE_PATTERN, $line, $matches) !== 1
                 || $matches[1] !== 'tree'
-                || $matches[2] === ''
                 || preg_match(self::YEAR_DIRECTORY_PATTERN, $matches[3], $year) !== 1
             ) {
                 continue;
             }
 
-            $trees[(int) $year[1]] = $matches[2];
+            // 正規表現の `+` で、ハッシュは空にならない
+            /** @var non-empty-string $hash */
+            $hash = $matches[2];
+            $trees[(int) $year[1]] = $hash;
         }
 
         return $trees;

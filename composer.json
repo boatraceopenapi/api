@@ -19,6 +19,7 @@
     },
     "require": {
         "php": "^8.5",
+        "ext-zip": "*",
         "nesbot/carbon": "^3.8.4",
         "turnmark/scraper": "^0.10"
     },
