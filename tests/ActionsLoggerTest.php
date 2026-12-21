@@ -78,4 +78,15 @@ final class ActionsLoggerTest extends TestCase
 
         ActionsLogger::error('Some error message');
     }
+
+    /**
+     * @return void
+     */
+    #[Test]
+    public function testWorkflowCommandValuesAreEscaped(): void
+    {
+        $this->expectOutputString('::warning::line1%0D%0Aline2 100%25' . PHP_EOL);
+
+        ActionsLogger::warning("line1\r\nline2 100%");
+    }
 }
